@@ -98,8 +98,8 @@ const views={
  o+=box('Despesas por categoria',Object.entries(cat).sort((a,b)=>b[1]-a[1]).map(([k,v])=>line(h(k),R(v))+bar(v,tot)).join('')||'Adicione uma despesa para ver a divisão.');
  o+=box('Próximos vencimentos',venc.map(([d,n,v])=>line(`${dBR(d)} ${h(n)}`,R(v),d<hoje()?'neg':'')).join('')||'Nada pendente.');
  o+=box('Últimos lançamentos',[...S.lanc.filter(l=>l.tipo!='fat'&&!(l.rid&&l.st=='prev')&&(l.tipo=='transf'||inS(l.esc))).slice(-5).reverse().map(l=>line(`${dBR(l.data)} ${h(l.desc)}<br><small>${R(l.v)}</small>`,btn('edit',l.id,'Editar'))),...S.compras.filter(c=>!c.canc&&inS(c.esc)).slice(-3).reverse().map(c=>line(`${dBR(c.data)} ${h(c.desc)}<br><small>${R(c.total)} em ${c.n}x no cartão</small>`,btn('ecompra',c.id,'Editar')))].join('')||'Nada lançado ainda.');return o},
-'Extrato'(){const l=S.lanc.filter(l=>l.data.startsWith(mes)&&(l.tipo=='transf'||l.tipo=='fat'||inS(l.esc))).sort((a,b)=>b.data.localeCompare(a.data));
- const cp=S.compras.filter(c=>inS(c.esc));
+'Extrato'(){const l=S.lanc.filter(l=>l.data.startsWith(mes)&&(l.tipo=='transf'||l.tipo=='fat'||inS(l.esc))).sort((a,b)=>a.data.localeCompare(b.data));
+ const cp=S.compras.filter(c=>inS(c.esc)).sort((a,b)=>a.data.localeCompare(b.data));
  return box('Contas e dinheiro',l.map(x=>line(`${dBR(x.data)} ${h(x.desc)}<br><small>${x.tipo=='transf'?'Transferência':x.tipo=='fat'?'Pagamento de fatura':h(x.cat)+(x.st=='prev'?' (previsto)':'')}</small>`,(x.tipo=='rec'?'+':x.tipo=='transf'?'':'−')+R(x.v))+(x.tipo!='fat'?btn('edit',x.id,'Editar'):'')+btn('del',x.id,'Excluir')).join('')||'Nenhum lançamento neste mês.')+
  box('Compras no cartão',cp.map(c=>line(`${h(c.desc)}<br><small>${dBR(c.data)}, ${c.n}x${c.canc?', cancelada':''}</small>`,R(c.total))+(c.canc?'':btn('ecompra',c.id,'Editar')+btn('canc',c.id,'Cancelar'))).join('')||'Nenhuma compra.')},
 'Cartões'(){return btn('cartao','','Novo cartão')+S.cards.map(c=>{const ps=S.parc.filter(x=>!x.canc&&compra(x.cid).cardId==c.id),use=sum(ps.filter(x=>!x.pago));
