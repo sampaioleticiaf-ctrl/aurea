@@ -119,7 +119,7 @@ const views={
 'Reserva'(){const ult=[1,2,3].map(i=>addM(mes,-i)),ess=S.lanc.filter(l=>l.tipo=='desp'&&l.st=='ok'&&ult.includes(l.data.slice(0,7))&&l.esc=='p');
  const sug=Math.round((sum(ess)+sum(S.parc.filter(x=>!x.canc&&ult.includes(x.mes)&&compra(x.cid).esc=='p')))/3*6),meta=S.meta||sug,s=saldo('r');
  return box('Reserva de emergência',`<div class="big">${R(s)}</div>`+line('Meta',R(meta))+bar(s,meta)+line('Atingido',(meta?Math.round(s/meta*100):0)+'%')+line('Falta',R(Math.max(0,meta-s)))+`<small>Sugestão: ${R(sug)} (6 vezes a média das despesas pessoais dos 3 meses anteriores).</small><br>`+btn('meta','','Definir meta')+btn('aporte','','Aportar')+btn('retirar','','Retirar'))},
-'Ajustes'(){return box('Saldos iniciais',Object.keys(CT).map(k=>line(CT[k],R(S.ini[k]))).join('')+btn('ini','','Alterar'))+box('Backup',`<p>Os dados ficam só neste aparelho e funcionam sem internet. Exporte um backup toda semana.</p>${btn('exp','','Exportar JSON')}<label>Importar (substitui tudo)<input type="file" id="imp" accept=".json"></label>`)}
+'Ajustes'(){return box('Saldos iniciais',Object.keys(CT).map(k=>line(CT[k],R(S.ini[k]))).join('')+btn('ini','','Alterar'))+box('Backup',`<p>Os dados ficam neste aparelho e, com o login feito, também no seu banco. As fotos não sincronizam. Exporte um backup de vez em quando.</p>${btn('exp','','Exportar JSON')}<label>Importar (substitui tudo)<input type="file" id="imp" accept=".json"></label>`)}
 };
 function render(){$('#top').innerHTML=[['p','Pessoal'],['b','Profissional'],['todos','Consolidado']].map(([k,t])=>`<button class="${scope==k?'on':''}" data-a="scope" data-id="${k}">${t}</button>`).join('')+`<input type="month" id="mes" value="${mes}" aria-label="Mês">`;
  $('#nav').innerHTML=Object.keys(views).map(t=>`<button class="${tab==t?'on':''}" data-a="tab" data-id="${t}">${t}</button>`).join('');
@@ -273,7 +273,7 @@ function capa(){const n=nuvemFoto('capa');if(n!==null)return n;try{const c=local
 document.addEventListener('change',async e=>{const f=e.target.id=='capa'?'capa':e.target.dataset.f;if(!f||!e.target.files[0])return;try{const im=await createImageBitmap(e.target.files[0]),k=Math.min(1,(f=='capa'?1000:600)/Math.max(im.width,f=='capa'?0:im.height)),cv=document.createElement('canvas');cv.width=im.width*k;cv.height=im.height*k;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);localStorage.setItem(chave(f),cv.toDataURL('image/jpeg',.75));if(S.fotos)delete S.fotos[f];save();subirFoto(f)}catch(x){alertar('Não consegui salvar essa foto. Tente outra imagem.')}});
 // espaços de foto
 function chave(id){return id=='capa'?'aurea1capa':'aurea1foto:'+id}
-function nuvemFoto(id){const v=(S.fotos||{})[id];return v===''?'':null}
+function nuvemFoto(id){const v=(S.fotos||{})[id];return null}
 function slot(id,nome,alt){let c=nuvemFoto(id);if(c===null){c='';try{c=localStorage.getItem(chave(id))||''}catch(e){}if(!/^data:image\/jpeg;base64,[\w+\/=]+$/.test(c))c=''}return`<div class="foto" style="height:${alt}px;${c?`background-image:url(${c})`:''}">${c?'':`<span>${nome}</span>`}<div><label>${c?'Trocar':'Adicionar foto'}<input type="file" accept="image/*" data-f="${h(id)}"></label>${c?btn('semfoto',id,'Remover'):''}</div></div>`}
 act.semfoto=id=>{try{localStorage.removeItem(chave(id))}catch(e){}S.fotos={...S.fotos,[id]:''};save()};
 const reservaBase=views.Reserva;
@@ -281,40 +281,43 @@ views.Reserva=()=>box('O que essa reserva protege',slot('reserva','Uma foto que 
 document.head.insertAdjacentHTML('beforeend','<style>.foto{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:8px;border-radius:18px;padding:8px;margin-bottom:8px;background:var(--p1) center/cover;text-align:center}.foto span{margin:auto;font:600 19px "Cormorant Garamond",Georgia,serif;color:var(--w)}.foto>div{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}.foto label,.foto button{margin:0;width:auto;background:var(--card);border:0;border-radius:999px;padding:5px 10px;font-size:11px;cursor:pointer}.foto input{display:none}.mural{display:grid;grid-template-columns:1fr 1fr;gap:8px}.mural .foto{margin:0}.mural .foto:first-child{grid-row:span 2;height:auto!important;min-height:250px}</style>');
 gerar();if(!S.baixa){S.compras.filter(c=>!c.canc).forEach(baixa);S.baixa=1}save();
 
-// nuvem: cópia privada na conta, dividida em partes; "head" aponta a versão completa
-let col,assets,remoto,ocupado=false,pausa=0,sy={rev:'',dirty:false};
-try{sy=JSON.parse(localStorage.getItem('aurea1sync'))||sy}catch(e){}
-const guardaSy=()=>{try{localStorage.setItem('aurea1sync',JSON.stringify(sy))}catch(e){}};
-$('main>small').insertAdjacentHTML('afterend','<small id="nuvem" style="display:block;text-align:center">Conectando à nuvem…</small>');
-const status=t=>{$('#nuvem').textContent=t};
-const marca=()=>{sy.dirty=true;guardaSy()};
+// sincronização com o Supabase (a chave publishable é pública; o acesso exige login)
+const SB='https://cbrfmyvlitkyiaduvtec.supabase.co',SK='sb_publishable_JaHut47sTv7V7KIJG5VpIg_ILu_B4GU';
+function subirFoto(){}
+const jl=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},gl=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let sess=jl('aurea_sessao',null),sy=jl('aurea_sync',{v:0,dirty:false,user:''}),ocupado=false,pausa=false,ultima=0,edicao=0;
+const marca=()=>{edicao++;sy.dirty=true;gl('aurea_sync',sy)};
 const saveLocal=save;save=()=>{marca();saveLocal()};
 document.addEventListener('input',e=>{if(e.target.dataset.n)marca()});
+$('main>small').insertAdjacentHTML('afterend','<small id="nuvem" style="display:block;text-align:center;margin-top:6px"></small>');
+const status=(t,b='')=>{const h1=t+' '+b,el=$('#nuvem');if(el.dataset.h!=h1){el.dataset.h=h1;el.innerHTML=h1}};
 const semDados=()=>!S.lanc.length&&!S.compras.length&&!S.cards.length&&!S.viagens.length&&!Object.values(S.ini).some(Boolean)&&!S.meta;
-async function ler(r){let t='';for(let i=0;i<r.n;i++){const d=await col.doc('p-'+r.rev+'-'+i).get();if(!d.exists)throw 0;t+=d.data().t}const n=JSON.parse(t);if(n.v!==1||!['cards','compras','parc','lanc','viagens'].every(k=>Array.isArray(n[k])))throw 0;return n}
-function aplicar(n,r){try{localStorage.setItem('aurea1antes',JSON.stringify(S))}catch(e){}S=n;ok=true;sy={rev:r.rev,dirty:false};gerar();guardaSy();saveLocal()}
-async function enviar(){const h0=await col.doc('head').get();if(h0.metadata.fromCache)return;const old=h0.exists?h0.data():null;
- if(old&&old.rev!==sy.rev){remoto=old;return}
- const rev=uid()+uid(),t=JSON.stringify(S),n=Math.ceil(t.length/60000);sy.dirty=false;
- try{for(let i=0;i<n;i++)await col.doc('p-'+rev+'-'+i).set({t:t.slice(i*60000,(i+1)*60000)});await col.doc('head').set({rev,n})}catch(e){marca();throw e}
- sy.rev=rev;remoto={rev,n};guardaSy();
- if(old)for(let i=0;i<old.n;i++)await col.doc('p-'+old.rev+'-'+i).delete()}
-async function subirFoto(f){if(!assets||!col)return;try{const d=localStorage.getItem(chave(f));if(!d)return;const bin=atob(d.split(',')[1]),a=await assets.upload(new Blob([Uint8Array.from(bin,c=>c.charCodeAt(0))],{type:'image/jpeg'}));S.fotos={...S.fotos,[f]:a.id};save()}catch(e){alertar('A foto ficou só neste aparelho: não consegui enviar para a nuvem.')}}
-let migrou=false;
-async function passo(){const el=document.activeElement;if(!col||ocupado||remoto===undefined||Date.now()<pausa||$('#dlg').open||/INPUT|TEXTAREA|SELECT/.test(el&&el.tagName))return;ocupado=true;
- try{const r=remoto;
-  if(r&&r.rev!==sy.rev){const n=await ler(r);
-   if(!sy.dirty||semDados())aplicar(n,r);
-   else{pausa=Infinity;$('#dlg').innerHTML=`<h3>Há dados diferentes</h3><p>Este aparelho: ${S.lanc.length} lançamentos e ${S.compras.length} compras.<br>Nuvem: ${n.lanc.length} lançamentos e ${n.compras.length} compras.</p><p>Qual versão manter? A outra será substituída, então exporte um backup antes.</p>${btn('exp2','','Exportar este aparelho')} ${btn('usaNuvem','','Usar a nuvem')} ${btn('usaLocal','','Usar este aparelho')}`;
-    act.usaNuvem=()=>{$('#dlg').close();aplicar(n,r);pausa=0};act.usaLocal=()=>{$('#dlg').close();sy.rev=r.rev;marca();pausa=0};act.exp2=act.exp;$('#dlg').showModal()}}
-  else if(sy.dirty||(!r&&!semDados())){status('Salvando…');await enviar()}
-  if(!sy.dirty&&remoto&&remoto.rev===sy.rev){status('Salvo na nuvem ✓');
-   if(!migrou&&assets){migrou=true;const ids=['capa','sonho1','sonho2','sonho3','reserva','trabalho',...S.viagens.map(v=>v.id)];for(const f of ids)if(nuvemFoto(f)===null&&localStorage.getItem(chave(f)))await subirFoto(f)}}
-  else if(!remoto)status('Nuvem pronta. Faça um lançamento para salvar.')}
- catch(e){pausa=Date.now()+20000;status('Sem salvar na nuvem agora. Os dados estão neste aparelho.')}
- ocupado=false}
-(async()=>{try{const c=window.claude,db=c&&await c.use('db'),u=c&&await c.use('user'),id=u&&await u.id();if(!db||!id){status('Salvo neste aparelho ✓');return}
- assets=await c.use('assets');col=db.collection('data/users/'+id);
- col.doc('head').onSnapshot(d=>{if(!d.metadata.fromCache)remoto=d.exists?d.data():null},()=>status('Perdi a conexão com a nuvem. Reabra o app.'));
- setInterval(passo,2000)}catch(e){status('Salvando só neste aparelho (nuvem indisponível aqui).')}})();
+async function auth(tipo,corpo){const r=await fetch(SB+'/auth/v1/token?grant_type='+tipo,{method:'POST',cache:'no-store',headers:{apikey:SK,'Content-Type':'application/json'},body:JSON.stringify(corpo)});const d=await r.json();if(!r.ok)throw{http:r.status};sess={a:d.access_token,r:d.refresh_token,fim:Date.now()+d.expires_in*1000,user:d.user.id};gl('aurea_sessao',sess)}
+async function api(q,metodo='GET',corpo){if(Date.now()>sess.fim-60000)await auth('refresh_token',{refresh_token:sess.r});
+ const r=await fetch(SB+'/rest/v1/estado'+q,{method:metodo,cache:'no-store',headers:{apikey:SK,Authorization:'Bearer '+sess.a,'Content-Type':'application/json',Prefer:'return=representation'},body:corpo&&JSON.stringify(corpo)});
+ if(!r.ok)throw{http:r.status};return r.json()}
+const valido=n=>n&&n.v===1&&['cards','compras','parc','lanc','viagens'].every(k=>Array.isArray(n[k]))&&!JSON.stringify(n).includes('<');
+function usar(n,v,suja){gl('aurea_antes',S);S=n;ok=true;gerar();sy={v,dirty:suja,user:sess.user};gl('aurea_sync',sy);saveLocal()}
+function juntar(nuvem,local){const n={...nuvem,...local,ini:{},meta:local.meta||nuvem.meta};for(const k of ['p','b','r'])n.ini[k]=local.ini[k]||nuvem.ini[k]||0;
+ for(const k of ['cards','compras','parc','lanc','viagens','recs']){const m=new Map();for(const x of [...(nuvem[k]||[]),...(local[k]||[])])m.set(x.rid?x.rid+x.orig:x.id,x);n[k]=[...m.values()]}return n}
+async function passo(forcar){const el=document.activeElement;if(!sess)return status('Salvo neste aparelho.','<button data-a="entrar">Entrar para sincronizar</button>');
+ if(!navigator.onLine)return status('Sem internet: salvo neste aparelho.');
+ if(ocupado||pausa||$('#dlg').open||/INPUT|TEXTAREA|SELECT/.test(el&&el.tagName)||(!forcar&&!sy.dirty&&Date.now()-ultima<15000))return;ocupado=true;
+ try{if(sy.user!==sess.user){sy={v:0,dirty:false,user:sess.user}}
+  const [r]=await api('?select=versao');ultima=Date.now();
+  if(r&&r.versao!==sy.v){const [f]=await api('?select=dados,versao');if(!valido(f.dados))throw 0;
+   if(semDados()||(sy.v&&!sy.dirty))usar(f.dados,f.versao,false);
+   else if(JSON.stringify(f.dados)===JSON.stringify(S))usar(f.dados,f.versao,false);
+   else{pausa=true;$('#dlg').innerHTML=`<h3>Há dados diferentes</h3><p>Este aparelho: ${S.lanc.length} lançamentos e ${S.compras.length} compras.<br>Nuvem: ${f.dados.lanc.length} lançamentos e ${f.dados.compras.length} compras.</p><p><small>Juntar mantém o que existe nos dois. Algo digitado duas vezes aparece repetido, e algo excluído em um deles pode voltar.</small></p>${btn('juntar','','Juntar os dois')} ${btn('usaNuvem','','Usar a nuvem')} ${btn('usaLocal','','Usar este aparelho')} ${btn('exp','','Exportar backup')}`;
+    const fim=(n,suja)=>{$('#dlg').close();usar(n,f.versao,suja);pausa=false};act.juntar=()=>fim(juntar(f.dados,S),true);act.usaNuvem=()=>fim(f.dados,false);act.usaLocal=()=>fim(S,true);$('#dlg').showModal()}}
+  else if(sy.dirty||(!r&&!semDados())){status('Salvando…');const marcaAntes=edicao,v=r?sy.v+1:1;
+   const res=r?await api('?versao=eq.'+sy.v,'PATCH',{dados:S,versao:v,atualizado:new Date().toISOString()}):await api('','POST',{dados:S,versao:1});
+   if(res.length){sy.v=v;sy.dirty=edicao!==marcaAntes;gl('aurea_sync',sy)}}
+  if(!sy.dirty&&!pausa)status('Sincronizado ✓','<button data-a="sair">Sair</button>')}
+ catch(e){if(e&&(e.http==400||e.http==401)){sess=null;gl('aurea_sessao',null)}else status('Não sincronizou agora. Os dados estão neste aparelho.')}
+ finally{ocupado=false}}
+act.entrar=()=>{$('#dlg').innerHTML=`<form id="login"><h3>Entrar</h3><label>E-mail<input name="email" type="email" autocomplete="username" required></label><label>Senha<input name="password" type="password" autocomplete="current-password" required></label><p class="neg" id="err"></p><button class="go">Entrar</button> ${btn('fechar','','Fechar').replace('<button','<button type="button"')}</form>`;$('#dlg').showModal();
+ $('#login').onsubmit=async e=>{e.preventDefault();try{await auth('password',Object.fromEntries(new FormData(e.target)));$('#dlg').close();passo(true)}catch(x){$('#err').textContent=x.http?'E-mail ou senha não conferem.':'Sem conexão. Tente de novo.'}}};
+act.sair=()=>{sess=null;gl('aurea_sessao',null);passo()};
+setInterval(passo,3000);addEventListener('online',()=>passo(true));document.addEventListener('visibilitychange',()=>{if(!document.hidden)passo(true)});passo(true);
 </script></body></html>
